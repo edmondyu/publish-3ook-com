@@ -25,3 +25,12 @@ body {
   display: flex;
   height: 100%;
 }
+
+/* Ensure Magic Link iframe appears above all modals */
+iframe.magic-iframe,
+.magic-iframe,
+div[data-magic-sdk-iframe],
+#magic-modal,
+.magic-modal-overlay {
+  z-index: 99999 !important;
+}

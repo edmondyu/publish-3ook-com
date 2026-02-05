@@ -48,7 +48,7 @@
     >
       <template #content>
         <LoginPanel
-          @connect="authenticateByConnectorId"
+          @connect="handleLoginConnect"
         />
       </template>
     </UModal>
@@ -94,6 +94,14 @@ watch(() => bookstoreApiStore.isAuthenticated, (isAuthenticated) => {
     bookstoreApiStore.closeLoginPanel()
   }
 })
+
+async function handleLoginConnect (connectorId: string) {
+  // Close the login panel modal before triggering Magic/wallet connection
+  // This prevents z-index conflicts with Magic's iframe
+  bookstoreApiStore.closeLoginPanel()
+  await nextTick()
+  authenticateByConnectorId(connectorId)
+}
 
 useHead({
   htmlAttrs: {

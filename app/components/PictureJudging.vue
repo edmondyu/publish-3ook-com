@@ -48,13 +48,16 @@ const { pages, pending, beyond, unanswered, answered, isSkipped, failure, isStop
 
 const title = computed(() => {
   if (failure.value === 'quota') { return $t('docx_to_epub.ai_quota') }
+  if (failure.value === 'unavailable') { return $t('indd_to_epub.judge_unavailable') }
   if (isSkipped.value && !answered.value) { return $t('indd_to_epub.judge_skipped', { n: pages.value.length }) }
   if (answered.value) { return $t('indd_to_epub.judge_done', { n: answered.value, total: pages.value.length }) }
   return $t('indd_to_epub.judge_title', { n: pages.value.length })
 })
+// Where the service is down, the pages that were not sent have no answer either.
+const unread = computed(() => failure.value === 'unavailable' ? [...pending.value].sort((a, b) => a - b) : unanswered.value)
 const description = computed(() => [
   !answered.value && !isSkipped.value && $t('indd_to_epub.judge_description'),
-  unanswered.value.length && $t('indd_to_epub.judge_unanswered', { pages: unanswered.value.join($t('docx_to_epub.list_separator')) }),
+  unread.value.length && $t('indd_to_epub.judge_unanswered', { pages: unread.value.join($t('docx_to_epub.list_separator')) }),
   beyond.value.length && $t('indd_to_epub.judge_most', { n: PICTURE_PAGES_MAX, pages: beyond.value.join($t('docx_to_epub.list_separator')) }),
   (answered.value || isSkipped.value) && $t('indd_to_epub.judge_report'),
 ].filter(line => !!line).map(line => nameFilePages(line as string, places)).join('\n'))

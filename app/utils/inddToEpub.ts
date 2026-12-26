@@ -137,8 +137,12 @@ const PICTURES_AT_ONCE = 3
 // The server gives up on AI after 45 seconds, and the proxy before it at about 60.
 const PICTURE_TIMEOUT_MS = 65 * 1000
 const PICTURE_RETRY_DELAYS_MS = [2000, 5000, 10000]
+// A reply that cannot be used is charged too, so a run has a limit of its own.
+const PICTURE_RETRIES_MAX = 40
+// This many pages without an answer, one after another, are taken for a service that is down.
+const UNANSWERED_IN_A_ROW = 5
 
-export type JudgeFailure = AiFailure | 'wallet'
+export type JudgeFailure = AiFailure | 'wallet' | 'unavailable'
 const WALLET_CODES = ['WALLET_NOT_SET', 'LIKE_WALLET_NOT_SUPPORTED']
 
 /** Why no page of the book would be judged, null when only this one was not. */
@@ -166,8 +170,8 @@ interface JudgePagesOptions<Page, Item> {
 }
 
 /**
- * Shows pages to AI, a few at a time. One that fails twice has a null reply and the others go on; only what would
- * fail them all ends the run, and is returned. Stopping it keeps the answers there are. A page that cannot be
+ * Shows pages to AI, a few at a time. One that keeps failing has a null reply and the others go on; only what
+ * would fail them all ends the run, and is returned. Stopping it keeps the answers there are. A page that cannot be
  * drawn has no answer, and is told of by an error once the others are done.
  */
 export async function judgePages<Page, Item>(
@@ -178,6 +182,8 @@ export async function judgePages<Page, Item>(
   let done = 0
   let failure: JudgeFailure | null = null
   let undrawn: { error: unknown } | null = null
+  let retriesOfAll = 0
+  let unansweredInARow = 0
   // Pages are drawn one after another, as each takes much memory.
   let drawing: Promise<unknown> = Promise.resolve()
   const draw = (number: number) => {
@@ -192,7 +198,11 @@ export async function judgePages<Page, Item>(
       signal.throwIfAborted()
       // Another page may have ended the run while this one was drawn or waited.
       if (failure) { return undefined }
-      try { return await ask(shown, AbortSignal.any([signal, AbortSignal.timeout(PICTURE_TIMEOUT_MS)])) }
+      try {
+        const reply = await ask(shown, AbortSignal.any([signal, AbortSignal.timeout(PICTURE_TIMEOUT_MS)]))
+        unansweredInARow = 0
+        return reply
+      }
       catch (error) {
         signal.throwIfAborted()
         if (isRateLimitError(error) && rateLimitRetries < MAX_RATE_LIMIT_RETRIES) {
@@ -204,9 +214,15 @@ export async function judgePages<Page, Item>(
         }
         failure ??= judgeFailureOf(error)
         if (failure) { return undefined }
-        const delay = isTransientError(error) ? PICTURE_RETRY_DELAYS_MS[retries] : undefined
-        if (delay === undefined) { return null }
+        if (!isTransientError(error)) { return null }
+        const delay = retriesOfAll < PICTURE_RETRIES_MAX ? PICTURE_RETRY_DELAYS_MS[retries] : undefined
+        if (delay === undefined) {
+          unansweredInARow += 1
+          if (unansweredInARow >= UNANSWERED_IN_A_ROW) { failure = 'unavailable' }
+          return null
+        }
         retries += 1
+        retriesOfAll += 1
         await wait(delay, signal)
       }
     }

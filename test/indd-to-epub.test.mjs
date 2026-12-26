@@ -149,6 +149,33 @@ test('judgePages asks up to three times more for a page that fails, ever later, 
   assert.equal(failure, null)
 })
 
+test('judgePages asks again 40 times at most for one book', async () => {
+  const asked = []
+  const numbers = Array.from({ length: 80 }, (_, i) => i + 1)
+  const { answers, failure } = await judge(numbers, async ({ page }) => {
+    asked.push(page)
+    if (page % 3 === 0) { throw refused(502) }
+    return 'ok'
+  })
+  assert.equal(failure, null)
+  assert.equal(asked.length, 80 + 40)
+  assert.deepEqual(answers.filter(([, reply]) => reply === null).map(([page]) => page), numbers.filter(page => page % 3 === 0))
+})
+
+test('judgePages takes five pages in a row without an answer for a service that is down', async () => {
+  const asked = new Set()
+  const { answers, failure } = await judge(Array.from({ length: 20 }, (_, i) => i + 1), async ({ page }) => {
+    asked.add(page)
+    if (page > 2) { throw refused(503) }
+    return 'ok'
+  })
+  assert.equal(failure, 'unavailable')
+  assert.deepEqual(answers.slice(0, 2), [[1, 'ok'], [2, 'ok']])
+  assert.equal(answers.filter(([, reply]) => reply === null).length, 5)
+  // Those asked at the same time end without an answer, and no more are sent.
+  assert.ok(asked.size <= 2 + 5 + 2)
+})
+
 test('judgePages gives up on a reply that never comes, asks three times more, then goes on without the page', async (t) => {
   const limits = []
   const timeout = AbortSignal.timeout.bind(AbortSignal)

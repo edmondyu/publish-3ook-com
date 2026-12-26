@@ -179,6 +179,7 @@ export async function judgePages<Page, Item>(
   { prepare, ask, onAnswer, onRateLimit, signal, wait = sleep }: JudgePagesOptions<Page, Item>,
 ): Promise<JudgeFailure | null> {
   const queue = [...numbers]
+  const told = new Set<number>()
   let done = 0
   let failure: JudgeFailure | null = null
   let undrawn: { error: unknown } | null = null
@@ -214,9 +215,15 @@ export async function judgePages<Page, Item>(
         }
         failure ??= judgeFailureOf(error)
         if (failure) { return undefined }
-        if (!isTransientError(error)) { return null }
-        const delay = retriesOfAll < PICTURE_RETRIES_MAX ? PICTURE_RETRY_DELAYS_MS[retries] : undefined
+        if (!isTransientError(error)) {
+          unansweredInARow = 0
+          return null
+        }
+        const isOutOfRetries = retriesOfAll >= PICTURE_RETRIES_MAX
+        const delay = isOutOfRetries ? undefined : PICTURE_RETRY_DELAYS_MS[retries]
         if (delay === undefined) {
+          // So that a short break of the network does not take the next pages too.
+          if (isOutOfRetries) { await wait(PICTURE_RETRY_DELAYS_MS.at(-1)!, signal) }
           unansweredInARow += 1
           if (unansweredInARow >= UNANSWERED_IN_A_ROW) { failure = 'unavailable' }
           return null
@@ -226,6 +233,11 @@ export async function judgePages<Page, Item>(
         await wait(delay, signal)
       }
     }
+  }
+  const tell = (number: number, shown: PageShown<Page, Item> | null, reply: unknown) => {
+    told.add(number)
+    done += 1
+    onAnswer(number, shown && { page: shown.page, reply }, done)
   }
   const work = async () => {
     while (queue.length && !failure && !signal.aborted) {
@@ -239,14 +251,21 @@ export async function judgePages<Page, Item>(
       if (shown === undefined) { return }
       const reply = shown && await replyTo(shown)
       if (reply === undefined) { return }
-      done += 1
-      onAnswer(number, shown && { page: shown.page, reply }, done)
+      tell(number, shown, reply)
     }
   }
   const ends = await Promise.allSettled(Array.from({ length: PICTURES_AT_ONCE }, work))
   const broken = ends.find(end => end.status === 'rejected')
   if (signal.aborted) { return failure }
   if (broken) { throw broken.reason }
+  // The report says of these too that AI did not answer.
+  if (failure as JudgeFailure | null === 'unavailable') {
+    for (const number of numbers.filter(one => !told.has(one))) {
+      if (signal.aborted) { return failure }
+      try { tell(number, await prepare(number), null) }
+      catch (error) { undrawn ??= { error } }
+    }
+  }
   // TypeScript does not see what the workers set.
   const lost = undrawn as { error: unknown } | null
   if (lost && !failure) { throw lost.error }

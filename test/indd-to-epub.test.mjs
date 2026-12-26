@@ -171,9 +171,16 @@ test('judgePages takes five pages in a row without an answer for a service that 
   })
   assert.equal(failure, 'unavailable')
   assert.deepEqual(answers.slice(0, 2), [[1, 'ok'], [2, 'ok']])
-  assert.equal(answers.filter(([, reply]) => reply === null).length, 5)
-  // Those asked at the same time end without an answer, and no more are sent.
+  // Those not sent have no answer either, which the report then says.
+  assert.deepEqual(answers.slice(2), Array.from({ length: 18 }, (_, i) => [i + 3, null]))
   assert.ok(asked.size <= 2 + 5 + 2)
+})
+
+test('judgePages does not take a page that is refused as it is for a service that is down', async () => {
+  const { failure } = await judge(Array.from({ length: 12 }, (_, i) => i + 1), async ({ page }) => {
+    throw refused(page % 4 === 0 ? 400 : 502)
+  }, { wait: async () => {} })
+  assert.equal(failure, null)
 })
 
 test('judgePages gives up on a reply that never comes, asks three times more, then goes on without the page', async (t) => {

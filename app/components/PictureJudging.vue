@@ -53,11 +53,9 @@ const title = computed(() => {
   if (answered.value) { return $t('indd_to_epub.judge_done', { n: answered.value, total: pages.value.length }) }
   return $t('indd_to_epub.judge_title', { n: pages.value.length })
 })
-// Where the service is down, the pages that were not sent have no answer either.
-const unread = computed(() => failure.value === 'unavailable' ? [...pending.value].sort((a, b) => a - b) : unanswered.value)
 const description = computed(() => [
   !answered.value && !isSkipped.value && $t('indd_to_epub.judge_description'),
-  unread.value.length && $t('indd_to_epub.judge_unanswered', { pages: unread.value.join($t('docx_to_epub.list_separator')) }),
+  unanswered.value.length && $t('indd_to_epub.judge_unanswered', { pages: unanswered.value.join($t('docx_to_epub.list_separator')) }),
   beyond.value.length && $t('indd_to_epub.judge_most', { n: PICTURE_PAGES_MAX, pages: beyond.value.join($t('docx_to_epub.list_separator')) }),
   (answered.value || isSkipped.value) && $t('indd_to_epub.judge_report'),
 ].filter(line => !!line).map(line => nameFilePages(line as string, places)).join('\n'))

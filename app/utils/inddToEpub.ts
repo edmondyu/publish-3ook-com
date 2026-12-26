@@ -136,7 +136,7 @@ export const PICTURE_PAGES_MAX = 80
 const PICTURES_AT_ONCE = 3
 // The server gives up on AI after 45 seconds, and the proxy before it at about 60.
 const PICTURE_TIMEOUT_MS = 65 * 1000
-const PICTURE_RETRY_DELAY_MS = 2000
+const PICTURE_RETRY_DELAYS_MS = [2000, 5000, 10000]
 
 export type JudgeFailure = AiFailure | 'wallet'
 const WALLET_CODES = ['WALLET_NOT_SET', 'LIKE_WALLET_NOT_SUPPORTED']
@@ -186,7 +186,7 @@ export async function judgePages<Page, Item>(
     return next
   }
   const replyTo = async (shown: PageShown<Page, Item>) => {
-    let hasRetried = false
+    let retries = 0
     let rateLimitRetries = 0
     for (;;) {
       signal.throwIfAborted()
@@ -204,9 +204,10 @@ export async function judgePages<Page, Item>(
         }
         failure ??= judgeFailureOf(error)
         if (failure) { return undefined }
-        if (hasRetried || !isTransientError(error)) { return null }
-        hasRetried = true
-        await wait(PICTURE_RETRY_DELAY_MS, signal)
+        const delay = isTransientError(error) ? PICTURE_RETRY_DELAYS_MS[retries] : undefined
+        if (delay === undefined) { return null }
+        retries += 1
+        await wait(delay, signal)
       }
     }
   }

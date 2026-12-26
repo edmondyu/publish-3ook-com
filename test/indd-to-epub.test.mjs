@@ -136,19 +136,20 @@ async function judge(numbers, ask, { prepare, signal = new AbortController().sig
 }
 const refused = (status, data) => Object.assign(new FetchError('refused'), { status, statusCode: status, data })
 
-test('judgePages asks once more for a page that fails, then goes on without it', async () => {
+test('judgePages asks up to three times more for a page that fails, ever later, then goes on without it', async () => {
   const asked = []
-  const { answers, failure } = await judge([1, 2, 3, 4], async ({ page }) => {
+  const { answers, waits, failure } = await judge([1, 2, 3, 4], async ({ page }) => {
     asked.push(page)
-    if (page === 2 || (page === 3 && asked.filter(one => one === 3).length === 1)) { throw refused(502) }
+    if (page === 2 || (page === 3 && asked.filter(one => one === 3).length < 4)) { throw refused(page === 2 ? 502 : 504) }
     return `第${page}頁`
   })
   assert.deepEqual(answers, [[1, '第1頁'], [2, null], [3, '第3頁'], [4, '第4頁']])
-  assert.equal(asked.filter(one => one === 2).length, 2)
+  assert.deepEqual([1, 2, 3, 4].map(page => asked.filter(one => one === page).length), [1, 4, 4, 1])
+  assert.deepEqual(waits.sort((a, b) => a - b), [2000, 2000, 5000, 5000, 10000, 10000])
   assert.equal(failure, null)
 })
 
-test('judgePages gives up on a reply that never comes, asks once more, then goes on without the page', async (t) => {
+test('judgePages gives up on a reply that never comes, asks three times more, then goes on without the page', async (t) => {
   const limits = []
   const timeout = AbortSignal.timeout.bind(AbortSignal)
   t.mock.method(AbortSignal, 'timeout', (ms) => {
@@ -167,8 +168,8 @@ test('judgePages gives up on a reply that never comes, asks once more, then goes
   })
   const { answers, waits, failure } = await judge([1, 2], ({ page }, signal) => ofetch(`http://127.0.0.1:${server.address().port}/${page}`, { method: 'POST', signal }))
   assert.deepEqual([answers, failure], [[[1, null], [2, 'ok']], null])
-  assert.deepEqual(asked.sort(), ['/1', '/1', '/2'])
-  assert.deepEqual([limits, waits], [[65000, 65000, 65000], [2000]])
+  assert.deepEqual(asked.sort(), ['/1', '/1', '/1', '/1', '/2'])
+  assert.deepEqual([limits, waits], [[65000, 65000, 65000, 65000, 65000], [2000, 5000, 10000]])
 })
 
 test('judgePages does not ask again for a page that is refused as it is', async () => {
